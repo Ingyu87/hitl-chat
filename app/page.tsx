@@ -118,9 +118,10 @@ export default function AppPage() {
       if (user) {
         setTeacherUser(user);
         const teacherData = await loadTeacherData(user);
+        if (isCancelled) return;
         const savedProjectId = nextData.activeProjectId;
         nextData = migrateSavedData(teacherData);
-        if (savedProjectId && nextData.projects.some((project) => project.id === savedProjectId)) {
+        if (savedProjectId && savedProjectId !== nextData.session.id && nextData.projects.some((project) => project.id === savedProjectId)) {
           const projectData = await loadProjectData(savedProjectId);
           nextData = migrateSavedData({
             ...nextData,
@@ -175,7 +176,9 @@ export default function AppPage() {
       }
     }
 
-    loadState();
+    void loadState().catch(() => {
+      if (!isCancelled) setSyncWarning("수업을 불러오지 못했습니다. 저장된 기록은 그대로 두었습니다. 잠시 후 다시 시도해 주세요.");
+    });
 
     return () => {
       isCancelled = true;
@@ -272,17 +275,27 @@ export default function AppPage() {
 
   async function refreshProjects(user = teacherUser) {
     if (!user) return;
-    const projects = await loadTeacherProjects(user);
-    const allStudents = await loadStudentsForTeacher(user.id, projects);
-    setData((current) => ({
-      ...current,
-      projects: projects.length > 0 ? projects.map((project) => (project.id === current.session.id ? current.session : project)) : [current.session],
-      projectStudents: allStudents
-    }));
+    try {
+      const projects = await loadTeacherProjects(user);
+      const allStudents = await loadStudentsForTeacher(user.id, projects);
+      setData((current) => ({
+        ...current,
+        projects: projects.length > 0 ? projects.map((project) => (project.id === current.session.id ? current.session : project)) : [current.session],
+        projectStudents: allStudents
+      }));
+      setSyncWarning("");
+    } catch {
+      setSyncWarning("수업 목록을 갱신하지 못했습니다. 마지막으로 확인한 목록을 표시합니다.");
+    }
   }
 
   async function openProject(projectId: string, target: TeacherView | "home" = "monitoring") {
-    const projectData = await loadProjectData(projectId);
+    const projectData = await loadProjectData(projectId).catch(() => null);
+    if (!projectData) {
+      window.alert("선택한 수업을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
+      return;
+    }
+    setSyncWarning("");
     setData((current) => {
       const nextSession = migrateSession(projectData.session);
       return replaceProjectStudents(
@@ -451,6 +464,17 @@ export default function AppPage() {
     setUi((current) => ({ ...current, view: "student-login", isTeacherStudentPreview: true, activeStudentId: null }));
   }
 
+  if (!isLoaded && syncWarning) {
+    return (
+      <main className="app-shell grid min-h-screen place-items-center p-5">
+        <section role="alert" className="max-w-md rounded-xl bg-white p-6 text-center text-slate-800">
+          <p>{syncWarning}</p>
+          <button type="button" className="mt-4 rounded-lg bg-slate-900 px-5 py-3 font-bold text-white" onClick={() => window.location.reload()}>다시 불러오기</button>
+        </section>
+      </main>
+    );
+  }
+
   if (!isLoaded) {
     return (
       <main className="app-shell grid min-h-screen place-items-center">
@@ -498,7 +522,7 @@ export default function AppPage() {
         {ui.view === "student-chat" && activeStudent && <StudentChatView session={data.session} student={activeStudent} saveWarning={saveWarning} onChange={upsertStudent} onReset={() => resetStudent(activeStudent.id)} />}
         {ui.view === "student-chat" && !activeStudent && <EmptyStudentState setView={setView} />}
         {ui.view === "teacher-auth" && <TeacherAuthView onUnlock={unlockTeacher} />}
-        {ui.view === "monitoring" && syncWarning && <p role="status" className="rounded-lg bg-amber-100 p-3 text-amber-900">{syncWarning}</p>}
+        {(ui.view === "monitoring" || ui.view === "home") && syncWarning && <p role="status" className="rounded-lg bg-amber-100 p-3 text-amber-900">{syncWarning}</p>}
         {ui.view === "teacher-settings" && <TeacherSettingsView session={data.session} onSave={updateSession} setView={setView} />}
         {ui.view === "monitoring" && (
           <MonitoringView
