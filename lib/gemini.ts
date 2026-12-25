@@ -1,3 +1,4 @@
+import { portalFetch } from './portal';
 type GeminiOptions = {
   temperature?: number;
   maxOutputTokens?: number;
@@ -35,10 +36,7 @@ function extractCandidateText(candidate: { content?: { parts?: Array<{ text?: st
 }
 
 export async function callGeminiText(prompt: string, options?: GeminiOptions) {
-  const apiKey =
-    process.env.GEMINI_API_KEY ||
-    process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
-    process.env.GOOGLE_API_KEY;
+  const apiKey = process.env.PORTAL_USAGE_TOKEN
   if (!apiKey) {
     throw new GeminiError("missing_api_key");
   }
@@ -54,7 +52,7 @@ export async function callGeminiText(prompt: string, options?: GeminiOptions) {
     generationConfig.thinkingConfig = { thinkingBudget: 0 };
   }
 
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+  const response = await portalFetch('portal', {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({
