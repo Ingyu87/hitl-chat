@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import {
   AlertTriangle,
@@ -29,7 +29,7 @@ import { getInitialAssistantMessage } from "@/lib/flow";
 import { limitPromptLength } from "@/lib/prompt-builder";
 import { buildDefaultQuestionFlow, getChoicesForStage, getInitialQuestionStage, getQuestionFlow, getStudentQuestionFlow, injectTopic, MAX_QUESTION_COUNT } from "@/lib/question-flow";
 import { buildRestartMessages, getActiveMessages, getRestartRecords } from "@/lib/restart-marker";
-import { clearStudentRowsForTeacher, createEmptySession, deleteProjectRow, deleteStudentRow, getCurrentTeacher, getTeacherAccessToken, loadProjectData, loadStudentsForSession, loadStudentsForTeacher, loadTeacherData, loadTeacherProjects, requestStudentAnalysis, saveTeacherSession, signInTeacher, signOutTeacher, signUpTeacher } from "@/lib/supabase-db";
+import { clearStudentRowsForTeacher, createEmptySession, deleteProjectRow, deleteStudentRow, getCurrentTeacher, getTeacherAccessToken, studentActivityVersion, loadProjectData, loadStudentsForSession, loadStudentsForTeacher, loadTeacherData, loadTeacherProjects, requestStudentAnalysis, saveTeacherSession, signInTeacher, signOutTeacher, signUpTeacher } from "@/lib/supabase-db";
 import type { AiAssistLog, ChatMessage, PromptRecord, QuestionChoice, SafetyAlert, SessionConfig, Stage, StudentAnalysis, StudentWorkspace } from "@/lib/types";
 
 type View = "home" | "student-login" | "student-chat" | "teacher-auth" | "teacher-settings" | "monitoring";
@@ -55,105 +55,13 @@ type UiState = {
 const DATA_STORAGE_KEY = "hitl-chat-state-v2";
 const UI_STORAGE_KEY = "hitl-chat-ui-v2";
 const LEGAL_DOCUMENTS: Record<LegalDocType, { title: string; content: string }> = {
-  terms: {
-    title: "이용약관",
-    content: `ingyu's AI world(이하 "본 서비스") 이용약관에 오신 것을 환영합니다. 본 약관은 교육용 AI 프롬프트 생성 웹앱 "생각잇기 프롬프트"의 이용에 관한 기본 사항을 정합니다.
-
-제1조 (목적)
-본 약관은 본 서비스가 제공하는 수업 설계, 학생 문답, 이미지 생성 프롬프트 작성, 안전 점검 및 교사용 모니터링 기능의 이용과 관련하여 서비스 제공자, 교사, 학생 이용자 간의 권리, 의무 및 책임사항을 규정함을 목적으로 합니다.
-
-제2조 (서비스의 제공)
-1. 본 서비스는 교사가 수업 주제, 학습 목표, 질문 흐름, 필수 요소, 제약 조건을 설정하고 학생이 단계별 질문에 답하며 이미지 생성용 프롬프트를 완성할 수 있도록 돕는 교육용 웹앱입니다.
-2. 주요 기능은 다음과 같습니다.
-- 교사용 프로젝트 및 수업 설정 관리
-- 입장코드를 통한 학생 참여
-- 학생 답변 기반 단계별 질문 진행
-- AI(Gemini API)를 활용한 질문 보조, 답변 안전성/관련성 점검, 프롬프트 개선
-- 교사용 학생 활동 모니터링, 안전 경고 확인, 학습 분석 보조
-- 완성된 프롬프트 복사 및 수업 피드백 지원
-
-제3조 (서비스 이용 대상)
-1. 본 서비스는 교실 수업에서 교사와 학생이 함께 사용하는 교육 목적의 도구입니다.
-2. 교사는 수업 프로젝트를 생성하고 입장코드를 공유하며 학생 활동을 관리할 책임이 있습니다.
-3. 학생은 교사의 안내와 수업 목적 범위 안에서 서비스를 이용해야 합니다.
-4. 만 14세 미만 학생은 담당 교사 또는 보호자의 지도 아래 본 서비스를 이용합니다.
-
-제4조 (서비스 이용 시간 및 변경)
-1. 서비스는 가능한 한 안정적으로 제공되나, 시스템 점검, Supabase 또는 AI API 장애, 네트워크 장애, 배포 작업 등으로 일시 중단될 수 있습니다.
-2. 서비스 기능, AI 모델, 저장 방식, 화면 구성은 교육적 필요와 운영 상황에 따라 변경될 수 있으며 중요한 변경은 가능한 범위에서 안내합니다.
-
-제5조 (이용자의 의무)
-이용자는 다음 행위를 해서는 안 됩니다.
-1. 타인의 닉네임을 사용하여 접속하는 행위
-2. 욕설, 비속어, 성적 표현, 혐오 표현, 괴롭힘 등 부적절한 내용을 입력하는 행위
-3. 수업 주제와 무관한 내용이나 의미 없는 반복 입력으로 활동을 방해하는 행위
-4. AI 안전 점검 또는 교사 모니터링을 의도적으로 우회하려는 행위
-5. 서비스의 정상적인 작동을 방해하거나 무단으로 데이터에 접근하려는 행위
-
-제6조 (서비스 제공자의 의무)
-1. 서비스 제공자는 안정적인 교육 활동 지원을 위해 합리적인 범위에서 서비스를 유지하고 개선합니다.
-2. 서비스 제공자는 학생 답변과 프롬프트 작성 과정에서 부적절한 표현을 줄이고 교사의 수업 운영을 돕기 위해 안전 점검 및 모니터링 기능을 제공합니다.
-3. AI가 생성하거나 분석한 내용은 보조 자료이며, 최종 수업 판단과 학생 지도는 담당 교사가 수행합니다.
-
-제7조 (저작권 및 이용)
-1. 서비스의 화면 구성, 코드, 시스템 설계 등 서비스 자체에 관한 권리는 서비스 제공자에게 있습니다.
-2. 학생이 입력한 답변과 이를 바탕으로 생성된 프롬프트는 해당 수업 활동의 결과물이며, 담당 교사는 교육 목적 범위에서 확인, 피드백, 공유, 게시할 수 있습니다.
-3. 이용자는 타인의 권리를 침해하는 내용이나 공개가 부적절한 개인정보를 입력하지 않아야 합니다.
-
-제8조 (책임의 제한)
-1. 서비스 제공자는 천재지변, 외부 서비스(Supabase, Gemini API 등) 장애, 네트워크 문제, 이용자 기기 환경 등 통제하기 어려운 사유로 인한 서비스 중단에 대해 책임을 지지 않습니다.
-2. 이용자가 부정확한 닉네임을 사용하거나 부적절한 내용을 입력하여 발생한 문제는 해당 이용자 및 수업 관리자의 책임 범위에 속합니다.
-3. AI 응답은 오류가 있을 수 있으므로 교사는 수업 적용 전 내용을 검토해야 합니다.
-
-제9조 (시행일)
-본 약관은 2026년 3월 1일부터 시행됩니다. 약관 변경 시 서비스 화면 또는 별도 안내를 통해 고지합니다.`
+  "privacy": {
+    "title": "개인정보처리방침",
+    "content": "시행일 2026년 12월 25일\n\n제1조 (개인정보의 처리 목적)\n생각을 단계별로 정리하고 질문과 답을 바탕으로 프롬프트를 작성합니다.\n- 프롬프트 작성 지도와 수업 진행 확인\n\n제2조 (개인정보의 처리 및 보유 기간)\n교사 계정 정보는 계정 이용 기간에 보관됩니다. 기기 안의 작업은 사이트 데이터를 지울 때까지 남을 수 있습니다.\n- 교사가 프로젝트나 학생 기록을 삭제할 때까지\n\n제3조 (처리하는 개인정보 항목)\n교사 이메일과 인증 정보, 수업 주제·목표, 질문 흐름과 수업 설정을 저장합니다. 작성 중인 내용과 최근 진행 상황이 현재 브라우저에 남을 수 있습니다.\n- 입장 코드와 별명, 진행 단계, 대화와 프롬프트, 안전 경고, AI 사용 기록, 분석 결과와 시각\n담당 교사는 학습 대화와 진행 상황, 부적절한 표현과 붙여넣기 등 안전 경고를 볼 수 있습니다. 입장 코드는 해당 수업에서만 사용하세요.\n\n제4조 (만 14세 미만 아동의 개인정보 처리)\n학생 자료를 다루기 전에 학교에서 처리 근거와 동의 범위를 확인하세요. 동의를 근거로 만 14세 미만 아동의 정보를 수집하는 경우에는 먼저 법정대리인에게 안내하고 동의를 받아야 합니다. 동의하지 않은 학생에게는 개인정보를 기록하지 않는 대체 활동을 안내하세요.\n\n제5조 (개인정보의 파기 절차 및 방법)\n교사는 관리 중인 프로젝트 또는 학생 활동 기록을 삭제할 수 있습니다. 공용 기기에서 로그아웃한 뒤 사이트 데이터를 지우고 파일을 정리하세요. 계정 정보는 운영자에게 삭제를 요청하세요.\n\n제6조 (개인정보의 안전성 확보 조치)\n웹페이지는 HTTPS를 통해 제공합니다. 공용 기기를 쓴 뒤에는 계정에서 로그아웃하고 사용한 탭을 닫으세요. 내려받은 파일이 남아 있지 않은지 확인하세요.\n\n제7조 (정보주체와 법정대리인의 권리·의무 및 행사 방법)\n이용자와 법정대리인은 아래 문의처로 개인정보의 열람·정정·삭제·처리정지나 동의 철회를 요청할 수 있습니다. 기기에만 남은 기록은 직접 지우거나 담당 교사에게 도움을 요청하세요.\n\n제8조 (개인정보 보호책임자)\n개인정보 보호책임자: 백인규 교사 · 문의 02-448-5766 · ingyu8705@gmail.com\n\n제9조 (개인정보의 제3자 제공·처리위탁·국외 이전)\n웹페이지를 열 때 Vercel에 IP 주소 등 접속 정보가 전달됩니다. 웹페이지 제공과 보안을 위한 접속 기록은 해당 사업자의 정책에 따라 처리됩니다.\nSupabase에서 교사 계정 인증과 수업 활동 저장을 처리합니다. Vercel에서 요청을 중계하며 서버와 데이터베이스의 정확한 처리 국가는 운영자에게 확인해야 합니다.\n서비스 운영 교사는 위에서 안내한 목적에 필요한 범위에서 자료를 처리합니다.\nAI 기능에 사용할 자료는 수업 주제와 질문, 답변, 최근 대화, 프롬프트, 안전 점검과 교사 분석에 필요한 텍스트입니다. 운영자의 Vercel 서버가 HTTPS로 OpenAI(미국 등)에 전달합니다. 응답 저장은 끄며 API 입력과 결과는 기본적으로 모델 학습에 사용되지 않습니다. 악용 방지용 기록은 예외적인 경우를 제외하고 최대 30일간 남을 수 있습니다. 학생이나 교사의 개인정보는 AI 요청에 포함하지 마세요. AI 사용량을 관리할 때는 포털에서 서비스별 이용량을 집계합니다. 해당 앱의 로그인과 별도로 처리합니다.\n\n제10조 (개인정보 처리방침의 변경)\n이 방침은 2026년 12월 25일부터 적용합니다. 변경 내용과 적용일은 이 페이지에 알립니다."
   },
-  privacy: {
-    title: "개인정보처리방침",
-    content: `ingyu's AI world는 "생각잇기 프롬프트" 이용자의 개인정보와 수업 데이터를 중요하게 생각합니다. 본 방침은 이 웹앱에서 실제 처리되는 정보와 이용 목적을 설명합니다.
-
-1. 처리하는 개인정보 및 수업 데이터
-1) 교사 계정 정보: 교사 로그인 및 프로젝트 관리를 위해 이메일 주소와 인증 정보가 Supabase Auth를 통해 처리됩니다. 비밀번호는 서비스 제공자가 직접 열람할 수 없는 방식으로 인증 서비스에서 관리됩니다.
-2) 수업 프로젝트 정보: 수업 제목, 주제, 학습 목표, 결과물 유형, 필수 요소, 제약 조건, 질문 흐름, AI 사용 여부, 입장코드, 활성 상태, 수정 시각이 저장됩니다.
-3) 학생 참여 정보: 학생이 입력한 닉네임, 입장코드, 참여한 수업 ID, 현재 진행 단계, 마지막 활동 시각이 저장됩니다.
-4) 학생 활동 데이터: 학생과 AI 보조 메시지의 대화 내용, 학생 답변, 생성된 프롬프트 초안 및 최종 프롬프트, 부적절 표현 또는 붙여넣기 등 안전 경고 기록, AI 사용 로그, 교사용 분석 결과가 저장될 수 있습니다.
-5) 본 서비스는 학생의 전화번호, 주소, 주민등록번호, 보호자 연락처 등 수업 진행에 필요하지 않은 민감한 정보를 요구하지 않습니다. 이용자는 이러한 정보를 답변에 입력하지 않아야 합니다.
-
-2. 개인정보 및 데이터 이용 목적
-수집된 정보는 다음 목적에 한해 사용됩니다.
-- 교사 로그인 및 수업 프로젝트 관리
-- 학생의 수업 입장 확인 및 진행 상태 유지
-- 학생 답변을 바탕으로 한 단계별 질문 진행
-- 이미지 생성 프롬프트 초안 작성 및 개선
-- 부적절한 표현, 무의미한 답변, 주제 이탈 여부 점검
-- 교사의 실시간 모니터링, 피드백, 학생별 학습 분석 보조
-- 서비스 오류 확인 및 안정적 운영
-
-3. 보유 및 이용 기간
-1) 교사 계정 정보는 교사가 계정을 이용하는 기간 동안 보관됩니다.
-2) 수업 프로젝트 및 학생 활동 데이터는 담당 교사가 프로젝트 또는 학생 기록을 삭제할 때까지 보관됩니다.
-3) 서비스 운영상 보관이 필요하지 않거나 삭제 요청이 반영된 데이터는 가능한 범위에서 지체 없이 삭제합니다.
-4) 법령상 보관 의무가 있는 경우 해당 기간 동안 보관할 수 있습니다.
-
-4. 외부 서비스 이용 및 제3자 제공
-1) 본 서비스는 데이터 저장과 인증을 위해 Supabase를 사용합니다.
-2) AI 보조 기능을 위해 학생 답변, 최근 대화, 수업 주제, 질문, 프롬프트, 안전 경고 등 필요한 텍스트가 Gemini API 등 설정된 AI 제공자에게 전송될 수 있습니다.
-3) AI 전송은 질문 보조, 안전성/관련성 분류, 프롬프트 개선, 교사용 분석을 위한 목적에 한정됩니다.
-4) 서비스 제공자는 수집 데이터를 광고, 상업적 판매, 목적 외 마케팅에 사용하지 않습니다.
-
-5. 안전성 확보 조치
-서비스 제공자는 Supabase 인증, 프로젝트별 접근 관리, 서버 API 검증, 학생 데이터 삭제 기능 등을 통해 수업 데이터 접근을 제한하고자 노력합니다. 다만 현재 서비스는 교실 파일럿 및 교육용 운영 환경을 전제로 하므로, 교사는 입장코드와 학생 입력 내용이 외부에 노출되지 않도록 지도해야 합니다.
-
-6. 이용자 및 교사의 권리
-1) 교사는 본인이 만든 프로젝트와 학생 활동 기록을 확인하거나 삭제할 수 있습니다.
-2) 학생 데이터 삭제가 필요한 경우 담당 교사를 통해 삭제를 요청할 수 있습니다.
-3) 개인정보 관련 문의 또는 삭제 요청은 아래 연락처로 문의할 수 있습니다.
-
-7. 개인정보책임자
-- 개인정보책임자: 백인규 교사(서울가동초등학교)
-- 문의: 02-448-5766
-
-본 개인정보처리방침은 2026년 3월 1일부터 시행됩니다.`
+  "terms": {
+    "title": "이용약관",
+    "content": "시행일 2026년 12월 25일\n\n제1조 (목적과 이용 대상)\n교사·학생용 교육 앱입니다. 생각을 단계별로 정리하고 질문과 답을 바탕으로 프롬프트를 작성합니다.\n\n제2조 (이용 방법)\n교사는 계정으로 로그인하고 학생은 입장 코드와 활동용 별명으로 참여하세요. 본인과 다른 사람이 누구인지 알아볼 수 있는 내용을 대화나 프롬프트에 넣지 마세요.\n\n제3조 (공개되는 내용)\n담당 교사는 학습 대화와 진행 상황, 부적절한 표현과 붙여넣기 등 안전 경고를 볼 수 있습니다. 입장 코드는 해당 수업에서만 사용하세요.\n\n제4조 (인공지능 이용)\nAI 기능을 사용하면 운영자 서버를 거쳐 OpenAI의 GPT로 자료를 보냅니다. 이때 사용하는 자료는 수업 주제와 질문, 답변, 최근 대화, 프롬프트, 안전 점검과 교사 분석에 필요한 텍스트입니다. 이름과 연락처, 개인을 알아볼 수 있는 기록, 공개할 수 없는 자료는 보내지 마세요. 사실과 다른 내용이 나올 수 있으므로 교사가 원문과 결과를 대조하세요. 학생 평가나 지도 방법은 교사가 직접 판단하세요.\n\n제5조 (학생의 참여)\n교사는 활동 방법과 다른 사람에게 공개되는 내용을 먼저 설명하세요. 기기 사용이나 정보 제공이 어려운 학생은 종이 활동이나 개별 연습 등으로 참여할 수 있습니다. 만 14세 미만 학생은 교사와 보호자의 안내에 따라 이용하세요.\n\n제6조 (이용자가 지킬 사항)\n다른 사람의 정보를 허락 없이 쓰거나 공개하지 마세요. 다른 사람을 괴롭히거나 정상적인 이용을 방해하는 행위는 금지합니다. 문제가 생기면 사용을 멈추고 교사나 운영자에게 알려 주세요.\n\n제7조 (저작물 이용)\n자료와 작품의 권리는 각 권리자에게 있습니다. 다른 사람의 글이나 그림을 사용할 때에는 출처와 이용 조건을 확인하세요.\n\n제8조 (이용 중단과 변경)\n점검이나 통신 장애로 서비스가 중단될 수 있습니다. 이용 조건이 달라지면 변경 내용과 적용일을 이 페이지에 알립니다.\n\n제9조 (문의와 도움 요청)\n개인정보를 가린 뒤 이용 중 겪은 문제를 02-448-5766 또는 ingyu8705@gmail.com로 알려 주세요."
   }
 };
 const APP_NAME = "생각잇기 프롬프트";
@@ -182,6 +90,7 @@ export default function AppPage() {
   const [teacherUser, setTeacherUser] = useState<User | null>(null);
   const [legalDoc, setLegalDoc] = useState<LegalDocType | null>(null);
   const [saveWarning, setSaveWarning] = useState("");
+  const [syncWarning, setSyncWarning] = useState("");
   const activeStudent = data.students.find((student) => student.id === ui.activeStudentId) ?? null;
 
   useEffect(() => {
@@ -283,12 +192,35 @@ export default function AppPage() {
   useEffect(() => {
     if (!isLoaded || !teacherUser || ui.view !== "monitoring") return;
 
-    const pollTimer = window.setInterval(async () => {
-      const students = await loadStudentsForSession(data.session.id);
-      setData((current) => replaceProjectStudents(current, current.session.id, students));
-    }, 3000);
-
-    return () => window.clearInterval(pollTimer);
+    const sessionId = data.session.id;
+    let stopped = false, pending = false, version = "", lastPoll = 0;
+    async function refresh() {
+      if (stopped || pending || document.hidden || Date.now() - lastPoll < 15000) return;
+      pending = true;
+      lastPoll = Date.now();
+      try {
+        const latest = await studentActivityVersion(sessionId);
+        if (stopped || document.hidden) return;
+        if (latest === version) { setSyncWarning(""); return; }
+        const students = await loadStudentsForSession(sessionId);
+        if (stopped) return;
+        version = latest;
+        setData((current) => current.session.id === sessionId ? replaceProjectStudents(current, sessionId, students) : current);
+        setSyncWarning("");
+      } catch {
+        if (!stopped) setSyncWarning("학생 기록을 새로 불러오지 못했습니다. 마지막으로 확인한 기록을 표시합니다.");
+      } finally {
+        pending = false;
+      }
+    }
+    setSyncWarning("");
+    const pollTimer = window.setInterval(refresh, 45000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      stopped = true;
+      window.clearInterval(pollTimer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [data.session.id, isLoaded, teacherUser, ui.view]);
 
   useEffect(() => {
@@ -341,7 +273,7 @@ export default function AppPage() {
   async function refreshProjects(user = teacherUser) {
     if (!user) return;
     const projects = await loadTeacherProjects(user);
-    const allStudents = await loadStudentsForTeacher(user.id);
+    const allStudents = await loadStudentsForTeacher(user.id, projects);
     setData((current) => ({
       ...current,
       projects: projects.length > 0 ? projects.map((project) => (project.id === current.session.id ? current.session : project)) : [current.session],
@@ -566,6 +498,7 @@ export default function AppPage() {
         {ui.view === "student-chat" && activeStudent && <StudentChatView session={data.session} student={activeStudent} saveWarning={saveWarning} onChange={upsertStudent} onReset={() => resetStudent(activeStudent.id)} />}
         {ui.view === "student-chat" && !activeStudent && <EmptyStudentState setView={setView} />}
         {ui.view === "teacher-auth" && <TeacherAuthView onUnlock={unlockTeacher} />}
+        {ui.view === "monitoring" && syncWarning && <p role="status" className="rounded-lg bg-amber-100 p-3 text-amber-900">{syncWarning}</p>}
         {ui.view === "teacher-settings" && <TeacherSettingsView session={data.session} onSave={updateSession} setView={setView} />}
         {ui.view === "monitoring" && (
           <MonitoringView
@@ -743,14 +676,11 @@ function AppFooter({ onOpenLegal }: { onOpenLegal: (type: LegalDocType) => void 
     <footer className="mt-8 border-t border-line/70 bg-ink px-4 py-6 text-center text-xs font-semibold text-white/60">
       <div className="mx-auto flex max-w-5xl flex-col items-center gap-3">
         <div className="flex items-center gap-4">
-          <button type="button" className="font-black text-white transition hover:text-primarySoft" onClick={() => onOpenLegal("terms")}>
-            이용약관
-          </button>
-          <button type="button" className="font-black text-white transition hover:text-primarySoft" onClick={() => onOpenLegal("privacy")}>
-            개인정보처리방침
-          </button>
+          <a href="/terms.html" className="font-black text-white" onClick={(e)=>{if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();onOpenLegal("terms");}}}>이용약관</a>
+          <a href="/privacy.html" className="font-black text-white" onClick={(e)=>{if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();onOpenLegal("privacy");}}}>개인정보처리방침</a>
+          <a href="/terms.html#school" className="font-black text-white" target="_blank" rel="noopener noreferrer">학운위 서류</a>
         </div>
-        <p>© 2026 ingyu&apos;s AI world. All rights reserved.</p>
+        <p>© 2026 Ingyu&apos;s AI World. All rights reserved.</p>
         <p>개인정보책임자: 서울가동초등학교 백인규 교사 (02-448-5766)</p>
       </div>
     </footer>
