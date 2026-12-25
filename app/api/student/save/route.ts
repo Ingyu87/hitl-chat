@@ -97,7 +97,7 @@ export async function POST(request: Request) {
     })
     .eq("id", student.id)
     .eq("session_id", student.sessionId)
-    .select("*")
+    .select("id,last_active_at")
     .single();
 
   if (error) {

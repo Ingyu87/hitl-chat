@@ -5,9 +5,25 @@ import type { SessionConfig, StudentWorkspace } from "@/lib/types";
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
+let retryAt = 0;
+const meteredFetch: typeof fetch = async (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  if (url.pathname.startsWith("/rest/v1/")) {
+    const ticket = Date.now() < retryAt ? null : await fetch("/api/class-budget", {
+      method: "POST", credentials: "omit", cache: "no-store", redirect: "error",
+      signal: AbortSignal.timeout(9000)
+    }).catch(() => null);
+    if (ticket?.status !== 204) {
+      if (Date.now() >= retryAt) retryAt = Date.now() + (ticket?.status === 429 ? 90000 : 15000);
+      return Response.json({ message: "수업 서버를 지금은 이용할 수 없습니다. 잠시 후 다시 시도해 주세요." }, { status: 429 });
+    }
+  }
+  return fetch(input, init);
+};
+
 export const supabaseBrowser =
   supabaseUrl && supabaseAnonKey
-    ? createClient(supabaseUrl, supabaseAnonKey)
+    ? createClient(supabaseUrl, supabaseAnonKey, { global: { fetch: meteredFetch } })
     : null;
 
 type SessionRow = {
@@ -94,20 +110,20 @@ export async function loadTeacherData(user: User) {
 
   const projects = await loadTeacherProjects(user);
   const session = projects[0] ?? createEmptySession();
-  const students = projects[0] ? await loadStudentsForSession(session.id) : [];
-  const projectStudents = projects.length > 0 ? await loadStudentsForTeacher(user.id) : [];
+  const projectStudents = projects.length > 0 ? await loadStudentsForTeacher(user.id, projects) : [];
+  const students = projects[0] ? projectStudents.filter((student) => student.sessionId === session.id) : [];
 
   return { projects: projects.length > 0 ? projects : [session], activeProjectId: session.id, session, students, projectStudents };
 }
 
-export async function loadTeacherProjects(user: User) {
+export async function loadTeacherProjects(user: Pick<User, "id">) {
   if (!supabaseBrowser) return [DEFAULT_SESSION];
 
   const { data, error } = await supabaseBrowser
     .from("sessions")
     .select("*")
     .eq("teacher_id", user.id)
-    .order("updated_at", { ascending: false });
+    .order("updated_at", { ascending: false }).limit(1000);
 
   if (error) throw error;
   return (data ?? []).map((row) => rowToSession(row as SessionRow));
@@ -130,26 +146,30 @@ export async function loadProjectData(projectId: string) {
   return { session, students };
 }
 
+export async function studentActivityVersion(sessionId: string) {
+  if (!supabaseBrowser) return "";
+  const { data, error } = await supabaseBrowser
+    .from("students").select("id,last_active_at").eq("session_id", sessionId)
+    .order("id", { ascending: true }).limit(1000);
+  if (error) throw error;
+  return JSON.stringify(data ?? []);
+}
+
 export async function loadStudentsForSession(sessionId: string) {
   if (!supabaseBrowser) return [];
   const { data, error } = await supabaseBrowser
     .from("students")
     .select("*")
     .eq("session_id", sessionId)
-    .order("last_active_at", { ascending: false });
+    .order("last_active_at", { ascending: false }).limit(1000);
   if (error) throw error;
   return (data ?? []).map((row) => rowToStudent(row as StudentRow));
 }
 
-export async function loadStudentsForTeacher(teacherId: string) {
+export async function loadStudentsForTeacher(teacherId: string, knownProjects?: SessionConfig[]) {
   if (!supabaseBrowser) return [];
-  const { data: sessionRows, error: sessionError } = await supabaseBrowser
-    .from("sessions")
-    .select("id, topic")
-    .eq("teacher_id", teacherId);
-  if (sessionError) throw sessionError;
-
-  const topicBySessionId = new Map((sessionRows ?? []).map((row) => [row.id as string, row.topic as string]));
+  const projects = knownProjects ?? await loadTeacherProjects({ id: teacherId });
+  const topicBySessionId = new Map(projects.map((project) => [project.id, project.topic]));
   const sessionIds = Array.from(topicBySessionId.keys());
   if (!sessionIds.length) return [];
 
@@ -157,7 +177,7 @@ export async function loadStudentsForTeacher(teacherId: string) {
     .from("students")
     .select("*")
     .in("session_id", sessionIds)
-    .order("last_active_at", { ascending: false });
+    .order("last_active_at", { ascending: false }).limit(1000);
   if (error) throw error;
   return (data ?? []).map((row) => rowToStudent(row as StudentRow, topicBySessionId.get((row as StudentRow).session_id)));
 }
