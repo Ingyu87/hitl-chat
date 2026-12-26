@@ -927,19 +927,26 @@ function StudentLoginView({ session, students, onEnter }: { session: SessionConf
       return;
     }
 
-    const response = await fetch("/api/student/join", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: normalizedCode, name: trimmedName })
-    });
-    const result = await response.json();
+    setError("");
+    try {
+      const response = await fetch("/api/student/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(12000),
+        body: JSON.stringify({ code: normalizedCode, name: trimmedName })
+      });
+      const result = await response.json();
 
-    if (!response.ok) {
-      setError(result.error ?? "수업에 입장할 수 없어요.");
-      return;
+      if (!response.ok) {
+        setError(result.error ?? "수업에 입장할 수 없어요.");
+        return;
+      }
+
+      if (!result?.student || !result?.session) throw new Error("Invalid classroom response");
+      onEnter(result.student as StudentWorkspace, result.session as SessionConfig);
+    } catch {
+      setError("교실에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 시작해 주세요.");
     }
-
-    onEnter(result.student as StudentWorkspace, result.session as SessionConfig);
   }
 
   return (
